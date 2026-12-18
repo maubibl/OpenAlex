@@ -51,6 +51,7 @@ venv.bak/
 openalex_records.json
 openalex*.xml
 openalex*.json
+*.csv
 
 # Debug and log files
 debug.log

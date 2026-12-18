@@ -3,10 +3,11 @@ import json
 import subprocess
 import xml.etree.ElementTree as ET
 import datetime  # Import datetime for date formatting
+from transOA import enrich_parent_works
 
 # List of OpenAlex IDs to fetch
 openalex_ids = []
-doi = ["10.1145/3770501.3770517","10.1177/14639491251399202","10.1140/epjd/s10053-025-01105-8"]
+doi = ['https://doi.org/10.24834/isbn.9789178778478_01', 'https://doi.org/10.24834/isbn.9789178778478_02', 'https://doi.org/10.24834/isbn.9789178778478_03', 'https://doi.org/10.24834/isbn.9789178778478_04', 'https://doi.org/10.24834/isbn.9789178778478_05', 'https://doi.org/10.24834/isbn.9789178778478_07', 'https://doi.org/10.24834/isbn.9789178778478_08', 'https://doi.org/10.24834/isbn.9789178778478_09', 'https://doi.org/10.24834/isbn.9789178778478_10', 'https://doi.org/10.24834/isbn.9789178778478_11', 'https://doi.org/10.24834/isbn.9789178778478_12', 'https://doi.org/10.24834/isbn.9789178778478_13', 'https://doi.org/10.24834/isbn.9789178778478_14', 'https://doi.org/10.24834/isbn.9789178778478_15', 'https://doi.org/10.24834/isbn.9789178778478_16', 'https://doi.org/10.24834/isbn.9789178778478_17', 'https://doi.org/10.24834/isbn.9789178778478_18', 'https://doi.org/10.24834/isbn.9789178778478_19', 'https://doi.org/10.24834/isbn.9789178778478_22']
 
 def fetch_openalex_records(openalex_ids, dois, output_file):
     """
@@ -40,12 +41,14 @@ def fetch_openalex_records(openalex_ids, dois, output_file):
             record = response.json()
             all_records.append(record)
 
+        enrich_parent_works(all_records)
+
         with open(output_file, "w", encoding="utf-8") as file:
             json.dump(all_records, file, indent=4)
         
         print(f"Records successfully fetched and saved to {output_file}")
-    except requests.exceptions.RequestException as e:
-        print(f"An error occurred while fetching records: {e}")
+    except (requests.exceptions.RequestException, ValueError) as e:
+        raise RuntimeError(f"An error occurred while fetching records: {e}") from e
 
 def fetch_xlink_href(abstract, title):
     """

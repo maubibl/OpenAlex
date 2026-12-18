@@ -1,6 +1,6 @@
-# OpenAlex to MODS XML Converter
+# OpenAlex to DiVA MODS XML Converter
 
-A Python tool for fetching academic records from the OpenAlex API and converting them to MODS (Metadata Object Description Schema) XML format with additional classification data.
+A Python tool for fetching academic records from the OpenAlex API and converting them to MODS XML format with additional classification data that can be used for imports to DiVA.
 
 ## Features
 
@@ -10,6 +10,7 @@ A Python tool for fetching academic records from the OpenAlex API and converting
 - **Funding information**: Include funder information from OpenAlex data
 - **Classification integration**: Add subject classifications using the Swepub Classify API
 - **Publication type mapping**: Automatic genre classification based on publication types
+- **Parent works**: Fetch parent records and include book titles and ISBNs in chapter records
 
 ## Files
 
@@ -56,7 +57,7 @@ Core conversion script that:
 
 This will:
 - Fetch records from OpenAlex API
-- Generate `openalex_records.json` with the raw data
+- Generate `openalex_records.json` with the fetched data and referenced parent records
 - Create `openalexYYMMDD.xml` (dated XML file) in MODS format
 - Add classification data to the XML
 
@@ -66,6 +67,27 @@ To convert existing JSON data to XML:
 ```bash
 python3 transOA.py input.json output.xml
 ```
+
+Conversion fetches referenced parent works if they are not already included in
+the input as `_parent_work_records`. For book chapters, the first parent book
+with a `subwork` link supplies the host title and chapter-level ISBNs, as in
+DiVA exports. OpenAlex does not identify ISBN formats, so ISBNs are left
+unlabelled. Parent records are cached within a run; an invalid parent ID or
+failed request stops conversion.
+
+An OpenAlex `conference-paper` is mapped to a DiVA conference paper even if
+the source's `raw_type` says `book-chapter`. Conference papers default to
+`refereed`; the existing explicit mappings for "Conference Paper, other" and
+conference meeting abstracts remain `science`. The default is an assumption,
+not evidence that an individual paper was peer-reviewed.
+
+For conference papers, the first `subwork` parent supplies the host title.
+An OpenAlex source identified as a book series is emitted separately as a
+series with its linking ISSN; its ISSNs are not labelled as print or electronic
+because OpenAlex does not identify their formats.
+
+DOIs are included as identifiers, not as location URLs. Other eligible
+full-text and landing-page URLs are retained.
 
 ## Configuration
 
@@ -79,19 +101,8 @@ python3 transOA.py input.json output.xml
 The script uses:
 - **OpenAlex API**: `https://api.openalex.org/works/`
 - **Swepub Classify API**: For adding subject classifications
-- **User Agent**: Configured for academic use (`mailto=aron.lindhagen@mau.se`)
 
 ## Output Format
-
-### XML Structure
-
-The generated XML follows the MODS schema with:
-- `<modsCollection>` root element
-- Individual `<mods>` elements for each work
-- Author information with deduplication
-- Publication metadata (title, date, publisher)
-- Subject classifications and genres
-- Funding information as `<note type="funder">`
 
 ### Author Handling
 
@@ -138,9 +149,3 @@ For questions or issues:
 - **Maintainer**: Aron Lindhagen
 - **Email**: aron.lindhagen@mau.se
 - **Institution**: Malmö University Library
-
-## Acknowledgments
-
-- **OpenAlex**: For providing comprehensive academic metadata
-- **Swepub**: For classification services
-- **MODS Community**: For the metadata standard

@@ -2,6 +2,60 @@ import json
 import xml.etree.ElementTree as ET
 import sys
 import datetime
+import re
+import requests
+from urllib.parse import urlsplit
+
+BOOK_CHAPTER_TYPES = [
+    "book-chapter", "book-part", "book sections", "contributiontoeditedbook/bookchapter",
+    "contributionToEditedBook", "Book Section", "bookChapter", "chapter in raport",
+    "contributiontobookanthology/chapter",
+]
+CONFERENCE_PAPER_TYPES = [
+    "proceedings-article", "Conference papers", "conference paper", "Conference Proceeding",
+    "Conference Paper, peer reviewed", "contributiontobookanthology/conference",
+    "contributiontoconference/paper", "info:eu-repo/semantics/conferencePaper",
+    "InProceedings", "Paper in proceeding", "PAPER", "Peer-reviewed Paper",
+]
+OTHER_CONFERENCE_TYPES = [
+    "Conference Paper, other", "Conference Meeting Abstract", "contributiontoconference/abstract",
+]
+
+
+def is_doi_url(url):
+    return bool(url) and urlsplit(url).hostname in ("doi.org", "dx.doi.org", "www.doi.org")
+
+
+def enrich_parent_works(json_data_list):
+    """Fetch referenced parent works once and attach them to their child records."""
+    cache = {}
+    for record in json_data_list:
+        for parent in record.get("_parent_work_records", []):
+            cache[parent["id"]] = parent
+
+    for record in json_data_list:
+        parents = []
+        for reference in record.get("parent_works") or []:
+            parent_id = reference.get("id")
+            match = re.fullmatch(r"(?:https://openalex\.org/)?(W\d+)", parent_id or "")
+            if not match:
+                raise ValueError(f"Invalid parent work ID: {parent_id!r}")
+            canonical_id = f"https://openalex.org/{match.group(1)}"
+            if canonical_id not in cache:
+                response = requests.get(
+                    f"https://api.openalex.org/works/{match.group(1)}",
+                    headers={"User-Agent": "mailto=aron.lindhagen@mau.se"},
+                    timeout=30,
+                )
+                response.raise_for_status()
+                parent = response.json()
+                if parent.get("id") != canonical_id:
+                    raise ValueError(f"Unexpected parent work returned for {canonical_id}")
+                cache[canonical_id] = parent
+            parents.append(cache[canonical_id])
+        if parents:
+            record["_parent_work_records"] = parents
+
 
 def json_to_xml(json_data_list, output_file):
     """
@@ -48,64 +102,71 @@ def json_to_xml(json_data_list, output_file):
 
     # Mapping of ISO 3166-1 alpha-2 country codes to country names
     country_code_mapping = {
-        "US": "United States",
-        "SE": "Sweden",
-        "GB": "United Kingdom",
-        "DE": "Germany",
-        "FR": "France",
-        "IT": "Italy",
-        "ES": "Spain",
-        "CN": "China",
-        "JP": "Japan",
-        "IN": "India",
-        "BR": "Brazil",
-        "RU": "Russia",
-        "ZA": "South Africa",
-        "DK": "Denmark",
-        "NO": "Norway",
-        "FI": "Finland",
-        "NL": "Netherlands",
-        "PT": "Portugal",
-        "AU": "Australia",
-        "CA": "Canada",
-        "KR": "South Korea",
-        "MX": "Mexico",
-        "TR": "Turkey",
-        "PL": "Poland",
-        "BE": "Belgium",
-        "AT": "Austria",
-        "CH": "Switzerland",
-        "IE": "Ireland",
-        "NZ": "New Zealand",
-        "HR": "Croatia",
-        "CZ": "Czech Republic",
-        "HU": "Hungary",
-        "CL": "Chile",
-        "JO": "Jordan",
-        "UA": "Ukraine",
-        "GR": "Greece",
-        "EE": "Estonia",
-        "SA": "Saudi Arabia",
-        "MY": "Malaysia",
-        "ET": "Ethiopia",
-        "SG": "Singapore",
-        "BD": "Bangladesh",
-        "IR": "Iran",
-        "HK": "Hong Kong",
-        "SZ": "Swaziland",
-        "TW": "Taiwan",
-        "PH": "Philippines",
-        "LV": "Latvia",
-        "LS": "Lesotho",
+        "AE": "United Arab Emirates",
+        "AM": "Armenia",
         "AR": "Argentina",
-        "TH": "Thailand",
-        "SK": "Slovakia",
-        "GE": "Georgia",
-        "RO": "Romania",
+        "AT": "Austria",
+        "AU": "Australia",
+        "BA": "Bosnia and Herzegovina",
+        "BD": "Bangladesh",
+        "BE": "Belgium",
         "BG": "Bulgaria",
-        "SI": "Slovenia",
+        "BR": "Brazil",
+        "CA": "Canada",
+        "CH": "Switzerland",
+        "CL": "Chile",
+        "CN": "China",
+        "CZ": "Czech Republic",
+        "DE": "Germany",
+        "DK": "Denmark",
+        "DZ": "Algeria",
+        "EE": "Estonia",
+        "ES": "Spain",
+        "ET": "Ethiopia",
+        "FI": "Finland",
+        "FR": "France",
+        "GB": "United Kingdom",
+        "GE": "Georgia",
+        "GR": "Greece",
+        "HK": "Hong Kong",
+        "HR": "Croatia",
+        "HU": "Hungary",
+        "ID": "Indonesia",
+        "IE": "Ireland",
+        "IN": "India",
+        "IR": "Iran",
+        "IT": "Italy",
+        "JO": "Jordan",
+        "JP": "Japan",
         "KH": "Cambodia",
+        "KR": "South Korea",
+        "LS": "Lesotho",
+        "LV": "Latvia",
+        "MX": "Mexico",
+        "MY": "Malaysia",
+        "NG": "Nigeria",
+        "NL": "Netherlands",
+        "NO": "Norway",
+        "NZ": "New Zealand",
+        "PH": "Philippines",
+        "PL": "Poland",
+        "PT": "Portugal",
+        "RO": "Romania",
+        "RS": "Serbia",
+        "RU": "Russia",
+        "SA": "Saudi Arabia",
+        "SE": "Sweden",
+        "SG": "Singapore",
+        "SI": "Slovenia",
+        "SK": "Slovakia",
+        "SZ": "Swaziland",
+        "TH": "Thailand",
+        "TR": "Turkey",
+        "TW": "Taiwan",
+        "UA": "Ukraine",
+        "US": "United States",
         "VN": "Vietnam",
+        "ZA": "South Africa",
         # Add more mappings as needed
     }
 
@@ -116,11 +177,34 @@ def json_to_xml(json_data_list, output_file):
             "xsi:schemaLocation": "http://www.loc.gov/mods/v3 http://www.loc.gov/standards/mods/v3/mods-3-7.xsd",
         })
 
-        # Add genre elements based on primary_location raw_type
+        # Determine publication type before applying type-specific metadata.
         primary_location = json_data.get("primary_location", {})
         primary_location_raw_type = primary_location.get("raw_type", "")
+        is_openalex_conference_paper = json_data.get("type") == "conference-paper"
+        is_conference_paper = (
+            is_openalex_conference_paper
+            or primary_location_raw_type in CONFERENCE_PAPER_TYPES
+            or primary_location_raw_type in OTHER_CONFERENCE_TYPES
+        )
+        is_chapter = (
+            not is_conference_paper
+            and (json_data.get("type") == "book-chapter" or primary_location_raw_type in BOOK_CHAPTER_TYPES)
+        )
+        parent_work = None
+        if is_chapter or is_conference_paper:
+            for reference, parent in zip(
+                json_data.get("parent_works") or [],
+                json_data.get("_parent_work_records") or [],
+            ):
+                if reference.get("link_type") == "subwork" and (
+                    is_conference_paper or parent.get("type") in ("book", "edited-book")
+                ):
+                    parent_work = parent
+                    break
 
-        if primary_location_raw_type in ["proceedings-article", "Conference papers", "conference paper", "Conference Proceeding", "Conference Paper, peer reviewed","contributiontobookanthology/conference","contributiontoconference/paper","info:eu-repo/semantics/conferencePaper","InProceedings","Paper in proceeding", "PAPER", "Peer-reviewed Paper" ]:
+        if primary_location_raw_type in CONFERENCE_PAPER_TYPES or (
+            is_openalex_conference_paper and primary_location_raw_type not in OTHER_CONFERENCE_TYPES
+        ):
             ET.SubElement(mods, "genre", {"authority": "diva", "type": "contentTypeCode"}).text = "refereed"
             ET.SubElement(mods, "genre", {"authority": "diva", "type": "publicationTypeCode"}).text = "conferencePaper"
             ET.SubElement(mods, "genre", {"authority": "diva", "type": "publicationType", "lang": "eng"}).text = "Conference paper"
@@ -165,10 +249,13 @@ def json_to_xml(json_data_list, output_file):
             ET.SubElement(mods, "genre", {"authority": "diva", "type": "publicationTypeCode"}).text = "bookReview"
             ET.SubElement(mods, "genre", {"authority": "diva", "type": "publicationType", "lang": "eng"}).text = "Article, book review"
             ET.SubElement(mods, "genre", {"authority": "kev", "type": "publicationType", "lang": "eng"}).text = "article"
-        elif primary_location_raw_type in ["book-chapter", "book-part", "book sections", "contributiontoeditedbook/bookchapter","contributionToEditedBook","Book Section","bookChapter","chapter in raport","contributiontobookanthology/chapter"]:
+        elif is_chapter:
             ET.SubElement(mods, "genre", {"authority": "diva", "type": "contentTypeCode"}).text = "science"
             ET.SubElement(mods, "genre", {"authority": "diva", "type": "publicationTypeCode"}).text = "chapter"
+            ET.SubElement(mods, "genre", {"authority": "svep", "type": "publicationType"}).text = "kap"
             ET.SubElement(mods, "genre", {"authority": "diva", "type": "publicationType", "lang": "eng"}).text = "Chapter in book"
+            ET.SubElement(mods, "genre", {"authority": "diva", "type": "publicationType", "lang": "swe"}).text = "Kapitel i bok, del av antologi"
+            ET.SubElement(mods, "genre", {"authority": "diva", "type": "publicationType", "lang": "nor"}).text = "Kapittel i bok, del av antologi"
             ET.SubElement(mods, "genre", {"authority": "kev", "type": "publicationType", "lang": "eng"}).text = "bookitem"
         elif primary_location_raw_type in ["book", "monograph", "book-set","Buch / Monografie","Hochschulschrift","info:eu-repo/semantics/book"]:
             ET.SubElement(mods, "genre", {"authority": "diva", "type": "contentTypeCode"}).text = "science"
@@ -204,24 +291,31 @@ def json_to_xml(json_data_list, output_file):
         for authorship in authorships:
             author = authorship.get("author", {})
             institutions = authorship.get("institutions", [])
+            raw_affiliation_strings = authorship.get("raw_affiliation_strings", [])
             display_name = author.get("display_name", "")
             orcid = author.get("orcid", None)
             
             # Create affiliation string
-            affiliations = []
-            for institution in institutions:
-                inst_display_name = institution.get("display_name", "")
-                country_code = institution.get("country_code", "")
-                country_name = country_code_mapping.get(country_code)
+            if raw_affiliation_strings and any("," in s for s in raw_affiliation_strings):
+                affiliation_str = "; ".join(raw_affiliation_strings)
+                print(f"Using raw for {display_name}: {affiliation_str}")
+            else:
+                affiliations = []
+                for institution in institutions:
+                    inst_display_name = institution.get("display_name", "")
+                    country_code = institution.get("country_code", "")
+                    country_name = country_code_mapping.get(country_code)
+                    
+                    if not country_name:
+                        print(f"Error: Country code '{country_code}' not found in country_code_mapping.")
+                        country_name = country_code
+                    
+                    if inst_display_name:
+                        affiliations.append(f"{inst_display_name}, {country_name}")
                 
-                if not country_name:
-                    print(f"Error: Country code '{country_code}' not found in country_code_mapping.")
-                    country_name = country_code
-                
-                if inst_display_name:
-                    affiliations.append(f"{inst_display_name}, {country_name}")
+                affiliation_str = "; ".join(affiliations)
+                print(f"Using institutions for {display_name}: {affiliation_str}")
             
-            affiliation_str = "; ".join(affiliations)
             current_author_data = {
                 'orcid': orcid,
                 'affiliation': affiliation_str,
@@ -254,7 +348,9 @@ def json_to_xml(json_data_list, output_file):
                         ET.SubElement(role_elem, "roleTerm", {"type": "code", "authority": "marcrelator"}).text = "aut"
 
                     if current_author_data['affiliation']:
-                        ET.SubElement(name_elem, "affiliation").text = current_author_data['affiliation']
+                        print(f"Setting affiliation for {display_name}: {current_author_data['affiliation']}")
+                        affiliation_elem = ET.SubElement(name_elem, "affiliation")
+                        affiliation_elem.text = current_author_data['affiliation']
 
                     if current_author_data['orcid']:
                         orcid_value = current_author_data['orcid'].replace("https://orcid.org/", "")
@@ -281,7 +377,9 @@ def json_to_xml(json_data_list, output_file):
                     ET.SubElement(role_elem, "roleTerm", {"type": "code", "authority": "marcrelator"}).text = "aut"
 
                 if current_author_data['affiliation']:
-                    ET.SubElement(name_elem, "affiliation").text = current_author_data['affiliation']
+                    print(f"Setting affiliation for {display_name}: {current_author_data['affiliation']}")
+                    affiliation_elem = ET.SubElement(name_elem, "affiliation")
+                    affiliation_elem.text = current_author_data['affiliation']
 
                 if current_author_data['orcid']:
                     orcid_value = current_author_data['orcid'].replace("https://orcid.org/", "")
@@ -300,7 +398,7 @@ def json_to_xml(json_data_list, output_file):
         
         # Add title information
         title = json_data.get("title", "")
-        if ":" in title:
+        if ":" in title and not is_chapter:
             # Split the title into main title and subtitle
             main_title, sub_title = map(str.strip, title.split(":", 1))
             # Remove trailing periods
@@ -345,6 +443,11 @@ def json_to_xml(json_data_list, output_file):
         physical_description_elem = ET.SubElement(mods, "physicalDescription")
         ET.SubElement(physical_description_elem, "form", {"authority": "marcform"}).text = "electronic"
 
+        if is_chapter and parent_work:
+            for isbn in (parent_work.get("ids") or {}).get("isbn") or []:
+                if isbn:
+                    ET.SubElement(mods, "identifier", {"type": "isbn"}).text = isbn
+
         # Create <identifier type=doi> element
         doi = json_data.get("doi", "")
         if doi and doi.lower() != "none":  # Check if DOI exists and is not "none"
@@ -363,17 +466,26 @@ def json_to_xml(json_data_list, output_file):
         # Check if "source" exists
         primary_location = json_data.get("primary_location", {})
         source = primary_location.get("source", None)
+        is_series = is_conference_paper and source and source.get("type") == "book series"
 
         # Only proceed if "source" is not None
         if source:
             issn = source.get("issn_l", None)  # Explicitly check for None
-            if issn and isinstance(issn, str):  # Ensure issn is not None and is a string
+            if issn and isinstance(issn, str) and not is_series:
                 ET.SubElement(mods, "identifier", {"type": "issn"}).text = issn
 
         # Add location
         primary_location = json_data.get("primary_location", {})
-        
-        if not doi:
+        landing_url = primary_location.get("landing_page_url")
+        chapter_url = next(
+            (url for url in (primary_location.get("pdf_url"), landing_url) if url and not is_doi_url(url)),
+            None,
+        ) if is_chapter and primary_location.get("is_oa") else None
+
+        if chapter_url:
+            location_elem = ET.SubElement(mods, "location")
+            ET.SubElement(location_elem, "url", {"displayLabel": "Fulltext", "note": "free"}).text = chapter_url
+        elif not doi and not is_doi_url(landing_url):
             # Create <location> with landing_page_url if there is no DOI
             if primary_location.get("is_oa", False) is True:
                 location_elem = ET.SubElement(mods, "location")
@@ -382,25 +494,43 @@ def json_to_xml(json_data_list, output_file):
                 location_elem = ET.SubElement(mods, "location")
                 ET.SubElement(location_elem, "url", {"displayLabel": "Fulltext"}).text = primary_location.get("landing_page_url", "")
 
+        if is_chapter:
+            ET.SubElement(mods, "typeOfResource").text = "text"
+
+        if is_series and (source.get("display_name") or issn):
+            series_elem = ET.SubElement(mods, "relatedItem", {"type": "series"})
+            if source.get("display_name"):
+                title_info_elem = ET.SubElement(series_elem, "titleInfo")
+                ET.SubElement(title_info_elem, "title").text = source["display_name"]
+            if issn and isinstance(issn, str):
+                ET.SubElement(series_elem, "identifier", {"type": "issn"}).text = issn
+
         # Add related item
         related_item_elem = ET.SubElement(mods, "relatedItem", {"type": "host"})
 
         # Check if "source" and "display_name" exist and are not None
-        source = primary_location.get("source", None)
-        display_name = source.get("display_name", None) if source else None
+        display_name = source.get("display_name", None) if source and not is_series else None
+
+        if parent_work:
+            display_name = parent_work.get("title") or parent_work.get("display_name") or display_name
 
         if display_name:
             title_info_elem = ET.SubElement(related_item_elem, "titleInfo")
-            ET.SubElement(title_info_elem, "title").text = display_name
+            if is_conference_paper and parent_work and ":" in display_name:
+                title, subtitle = map(str.strip, display_name.split(":", 1))
+                ET.SubElement(title_info_elem, "title").text = title
+                ET.SubElement(title_info_elem, "subTitle").text = subtitle
+            else:
+                ET.SubElement(title_info_elem, "title").text = display_name
 
         # Use issn in the related item section
-        if issn and isinstance(issn, str):
+        if issn and isinstance(issn, str) and not is_series:
             ET.SubElement(related_item_elem, "identifier", {"type": "issn"}).text = issn
-
-        part_elem = ET.SubElement(related_item_elem, "part")
 
         # Access the "biblio" object
         biblio = json_data.get("biblio", {})
+        if not is_chapter or any(biblio.get(field) for field in ("volume", "issue", "first_page", "last_page")):
+            part_elem = ET.SubElement(related_item_elem, "part")
 
         # Extract volume, issue, first_page, and last_page from "biblio"
         volume = biblio.get("volume", "")
@@ -427,6 +557,16 @@ def json_to_xml(json_data_list, output_file):
                                          "contributiontoperiodical/newspaperarticle","contributionToPeriodical","info:eu-repo/semantics/article","journal article","Journal Item","journalArticle","Article, book review",
                                          "Article, review","Article, review peer-reviewed scientific"] and not biblio.get("volume") and not biblio.get("issue"):
             ET.SubElement(mods, "note", {"type": "publicationStatus", "lang": "eng"}).text = "Epub ahead of print"    
+
+        # Add SDG information
+        sdgs = json_data.get("sustainable_development_goals", [])
+        if sdgs:
+            for sdg in sdgs:
+                sdg_id = sdg.get("id", "")
+                sdg_number = sdg_id.split('/')[-1]
+                sdg_name = sdg.get("display_name", "")
+                if sdg_number and sdg_name:
+                    ET.SubElement(mods, "note", {"type": "sustainableDevelopment"}).text = f"{sdg_number} {sdg_name}"
 
         # Add funding information
         funders = json_data.get("funders", [])
@@ -459,6 +599,12 @@ if __name__ == "__main__":
             json_data = json.load(file)
     except FileNotFoundError:
         print(f"Error: The file '{input_file}' was not found.")
+        sys.exit(1)
+
+    try:
+        enrich_parent_works(json_data)
+    except (requests.exceptions.RequestException, ValueError) as e:
+        print(f"Error fetching parent works: {e}", file=sys.stderr)
         sys.exit(1)
 
     # Convert JSON to XML
